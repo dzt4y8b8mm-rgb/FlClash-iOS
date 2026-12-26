@@ -53,6 +53,8 @@ def ensure_framework_link(project, target, name)
 end
 
 # 1. Runner Swift/ObjC files & entitlements
+scene_ref = ensure_file_ref(runner_group, 'SceneDelegate.swift')
+ensure_in_sources(runner, scene_ref)
 vpn_plugin_ref = ensure_file_ref(runner_group, 'IosVpnPlugin.swift')
 ensure_in_sources(runner, vpn_plugin_ref)
 ensure_file_ref(runner_group, 'ConcordBridge.h')
@@ -92,6 +94,7 @@ runner.build_configurations.each do |config|
   bs['LD_RUNPATH_SEARCH_PATHS'] = ['$(inherited)', '@executable_path/Frameworks']
   bs['TARGETED_DEVICE_FAMILY'] = '1,2'
   bs['ENABLE_BITCODE'] = 'NO'
+  bs['ENABLE_USER_SCRIPT_SANDBOXING'] = 'NO'
   bs['DEVELOPMENT_TEAM'] = ''
   bs['CODE_SIGN_STYLE'] = 'Manual'
   bs['CODE_SIGN_IDENTITY'] = ''
@@ -172,6 +175,7 @@ tunnel.build_configurations.each do |config|
   bs['OTHER_LDFLAGS'] = ['$(inherited)', '-lresolv']
   bs['TARGETED_DEVICE_FAMILY'] = '1,2'
   bs['ENABLE_BITCODE'] = 'NO'
+  bs['ENABLE_USER_SCRIPT_SANDBOXING'] = 'NO'
   bs['DEVELOPMENT_TEAM'] = ''
   bs['CODE_SIGN_STYLE'] = 'Manual'
   bs['CODE_SIGN_IDENTITY'] = ''

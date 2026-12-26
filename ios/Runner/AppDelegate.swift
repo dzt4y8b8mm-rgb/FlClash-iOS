@@ -2,22 +2,36 @@ import Flutter
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
     private var linkChannel: FlutterMethodChannel?
     private var pendingLinks: [String] = []
     private var linkListenerAttached = false
+    private var customPluginsRegistered = false
 
     override func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        GeneratedPluginRegistrant.register(with: self)
+        if let url = launchOptions?[.url] as? URL {
+            enqueueLink(url.absoluteString)
+        }
+        return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
 
-        if let registrar = self.registrar(forPlugin: "IosVpnPlugin") {
+    func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+        GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+        registerCustomPlugins(with: engineBridge.pluginRegistry)
+    }
+
+    private func registerCustomPlugins(with registry: FlutterPluginRegistry) {
+        guard !customPluginsRegistered else { return }
+        customPluginsRegistered = true
+
+        if let registrar = registry.registrar(forPlugin: "IosVpnPlugin") {
             IosVpnPlugin.register(with: registrar)
         }
 
-        if let registrar = self.registrar(forPlugin: "IosLinkPlugin") {
+        if let registrar = registry.registrar(forPlugin: "IosLinkPlugin") {
             let channel = FlutterMethodChannel(
                 name: "com.follow.clash/link",
                 binaryMessenger: registrar.messenger()
@@ -38,12 +52,6 @@ import UIKit
             }
             self.linkChannel = channel
         }
-
-        if let url = launchOptions?[.url] as? URL {
-            enqueueLink(url.absoluteString)
-        }
-
-        return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
     override func application(
@@ -55,7 +63,7 @@ import UIKit
         return super.application(app, open: url, options: options) || true
     }
 
-    private func enqueueLink(_ link: String) {
+    func enqueueLink(_ link: String) {
         if linkListenerAttached, let channel = linkChannel {
             DispatchQueue.main.async {
                 channel.invokeMethod("link", arguments: link)

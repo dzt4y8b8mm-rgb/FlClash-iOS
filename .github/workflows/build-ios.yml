@@ -158,6 +158,8 @@ jobs:
           test -f "$EXT/PacketTunnel"
           test -f "$APP/Frameworks/Flutter.framework/Flutter"
           test -f "$APP/Frameworks/App.framework/App"
+          test -f "$APP/Frameworks/native.framework/native"
+          test -f "$APP/Frameworks/sqlite3.framework/sqlite3"
 
           echo "=== Main Runner binary ==="
           file "$APP/Runner"
@@ -188,8 +190,9 @@ jobs:
 
       - name: Package FlClash-ios-arm64-unsigned.ipa
         run: |
-          mkdir -p dist/Payload
-          cp -a build/ios/iphoneos/Runner.app dist/Payload/Runner.app
+          rm -rf dist
+          mkdir -p dist/Payload/Runner.app
+          cp -a build/ios/iphoneos/Runner.app/. dist/Payload/Runner.app/
           find dist/Payload -name '.DS_Store' -delete
           (cd dist && zip -qry -9 FlClash-ios-arm64-unsigned.ipa Payload)
           shasum -a 256 dist/FlClash-ios-arm64-unsigned.ipa | tee dist/FlClash-ios-arm64-unsigned.ipa.sha256
