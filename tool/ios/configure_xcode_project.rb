@@ -201,6 +201,24 @@ unless embed_ext_phase.files_references.include?(tunnel.product_reference)
   bf.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
 end
 
+# Xcode 15+/26 dependency-cycle fix (flutter/flutter#131144):
+# ProcessInfoPlistFile depends on embedded app extensions, while Flutter's
+# "Thin Binary" script phase takes Info.plist as an input. Placing
+# "Embed Frameworks" and "Embed Foundation Extensions" strictly BEFORE
+# "Thin Binary" breaks the build-phase cycle cleanly.
+if runner.build_phases.any? { |p| p.respond_to?(:name) && p.name == 'Thin Binary' }
+  [embed_frameworks_phase, embed_ext_phase].each do |phase|
+    thin_idx = runner.build_phases.index { |p| p.respond_to?(:name) && p.name == 'Thin Binary' }
+    cur_idx = runner.build_phases.index(phase)
+    if thin_idx && cur_idx && cur_idx > thin_idx
+      runner.build_phases.delete(phase)
+      thin_idx = runner.build_phases.index { |p| p.respond_to?(:name) && p.name == 'Thin Binary' }
+      runner.build_phases.insert(thin_idx, phase)
+    end
+  end
+end
+puts "==> Runner build phases: #{runner.build_phases.map(&:display_name).join(' -> ')}"
+
 project.save
 puts '==> Saved Runner.xcodeproj successfully'
 
