@@ -110,6 +110,9 @@ jobs:
           cp -Rn "$SCAFFOLD/app/ios/Flutter" ios/
           cp -Rn "$SCAFFOLD/app/ios/Runner/Base.lproj" ios/Runner/
           cp -Rn "$SCAFFOLD/app/ios/Runner/Assets.xcassets" ios/Runner/
+          if [ -f "$SCAFFOLD/app/ios/Runner/SceneDelegate.swift" ] && [ ! -f ios/Runner/SceneDelegate.swift ]; then
+            cp "$SCAFFOLD/app/ios/Runner/SceneDelegate.swift" ios/Runner/SceneDelegate.swift
+          fi
           rm -rf "$SCAFFOLD"
           bash tool/ios/generate_app_icon.sh
 
