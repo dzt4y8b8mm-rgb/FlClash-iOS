@@ -136,6 +136,10 @@ jobs:
         working-directory: ios
         run: pod install --repo-update
 
+      - name: Pin libc 0.2.189 in plugins/native/rust for backtrace iOS compatibility
+        run: |
+          (cd plugins/native/rust && cargo update -p libc --precise 0.2.189)
+
       - name: Build iOS Release (.app + PacketTunnel.appex, unsigned)
         run: |
           flutter build ios --release --no-codesign --verbose
