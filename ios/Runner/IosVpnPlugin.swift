@@ -345,7 +345,7 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             proto.serverAddress = "FlClash"
             proto.includeAllNetworks = false
             proto.excludeLocalNetworks = excludeLocalNetworks
-            if #available(iOS 15.1, *) {
+            if #available(iOS 16.4, *) {
                 proto.excludeCellularServices = false
                 proto.excludeAPNs = true
             }
