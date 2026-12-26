@@ -1,0 +1,190 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: 'Main app Bundle Identifier (extension will be <bundle_id>.PacketTunnel)'
+        required: false
+        default: 'com.follow.clash'
+      app_group:
+        description: 'App Group Identifier (defaults to group.<bundle_id>)'
+        required: false
+        default: 'group.com.follow.clash'
+  push:
+    branches:
+      - 'ios*'
+      - 'main'
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+  CA_BUNDLE: cacert-2026-09-25.pem
+  CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
+  IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+  FLCLASH_BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.follow.clash' }}
+  FLCLASH_APP_GROUP: ${{ github.event.inputs.app_group || 'group.com.follow.clash' }}
+
+jobs:
+  build-ios:
+    name: Build FlClash iOS (arm64 unsigned IPA)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Configure git HTTPS rewrite for submodules
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Fetch Concord CA certificates
+        run: |
+          bundle=concord/assets/ca-certificates.crt
+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
+          echo "$CA_BUNDLE_SHA256  $bundle" | shasum -a 256 -c -
+
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app
+          elif [ -d /Applications/Xcode_26.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-arm64-v1
+          workspaces: |
+            concord
+            plugins/native/rust
+          cache-directories: .dart_tool/hooks_runner
+
+      - name: Ensure Rust iOS targets are installed
+        run: |
+          (cd concord && rustup show && rustup target add aarch64-apple-ios)
+          (cd plugins/native/rust && rustup show && rustup target add aarch64-apple-ios)
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Build Concord.framework (aarch64-apple-ios)
+        run: bash tool/ios/build_concord_framework.sh aarch64-apple-ios
+
+      - name: Generate Flutter iOS project scaffolding
+        run: |
+          SCAFFOLD="$(mktemp -d)"
+          flutter create --platforms=ios --org com.follow --project-name fl_clash "$SCAFFOLD/app"
+          cp -Rn "$SCAFFOLD/app/ios/Runner.xcodeproj" ios/
+          cp -Rn "$SCAFFOLD/app/ios/Runner.xcworkspace" ios/
+          cp -Rn "$SCAFFOLD/app/ios/Flutter" ios/
+          cp -Rn "$SCAFFOLD/app/ios/Runner/Base.lproj" ios/Runner/
+          cp -Rn "$SCAFFOLD/app/ios/Runner/Assets.xcassets" ios/Runner/
+          rm -rf "$SCAFFOLD"
+          bash tool/ios/generate_app_icon.sh
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Validate setup_hooks tests
+        working-directory: plugins/setup/setup_hooks
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+
+      - name: Run Flutter analyzer and iOS unit tests
+        run: |
+          flutter analyze --no-fatal-infos
+          python3 -c "
+          p = 'pubspec.yaml'
+          t = open(p, encoding='utf-8').read()
+          t = t.replace('setup:\n      build_assets: true', 'setup:\n      build_assets: false')
+          open(p, 'w', encoding='utf-8').write(t)
+          "
+          flutter test test/core/ios_ipc_client_test.dart test/application_test.dart
+          git checkout -- pubspec.yaml
+
+      - name: Configure Xcode project (Runner + PacketTunnel + Concord.framework)
+        run: |
+          gem list -i xcodeproj >/dev/null 2>&1 || gem install --no-document xcodeproj
+          ruby tool/ios/configure_xcode_project.rb
+
+      - name: Install CocoaPods
+        working-directory: ios
+        run: pod install --repo-update
+
+      - name: Build iOS Release (.app + PacketTunnel.appex, unsigned)
+        run: |
+          flutter build ios --release --no-codesign --verbose
+
+      - name: Verify Runner.app, PacketTunnel.appex, and Concord.framework
+        run: |
+          APP="build/ios/iphoneos/Runner.app"
+          EXT="$APP/PlugIns/PacketTunnel.appex"
+          FW="$APP/Frameworks/Concord.framework/Concord"
+
+          test -f "$APP/Runner"
+          test -f "$FW"
+          test -f "$EXT/PacketTunnel"
+          test -f "$APP/Frameworks/Flutter.framework/Flutter"
+          test -f "$APP/Frameworks/App.framework/App"
+
+          echo "=== Main Runner binary ==="
+          file "$APP/Runner"
+          otool -L "$APP/Runner"
+
+          echo "=== PacketTunnel extension binary ==="
+          file "$EXT/PacketTunnel"
+          otool -L "$EXT/PacketTunnel"
+
+          echo "=== Concord.framework ==="
+          file "$FW"
+          otool -L "$FW"
+
+          echo "=== Frameworks directory ==="
+          ls -la "$APP/Frameworks"
+
+          echo "=== PlugIns directory ==="
+          ls -la "$APP/PlugIns"
+
+          echo "=== Info.plist checks ==="
+          plutil -lint "$APP/Info.plist"
+          plutil -lint "$EXT/Info.plist"
+          plutil -p "$APP/Info.plist" | grep -E 'CFBundleIdentifier|FLCLASH_APP_GROUP|CFBundleShortVersionString'
+          plutil -p "$EXT/Info.plist" | grep -E 'CFBundleIdentifier|FLCLASH_APP_GROUP|NSExtensionPointIdentifier|NSExtensionPrincipalClass'
+
+          echo "=== Flutter assets check ==="
+          ls -lh "$APP/Frameworks/App.framework/flutter_assets/assets/data/" || true
+
+      - name: Package FlClash-ios-arm64-unsigned.ipa
+        run: |
+          mkdir -p dist/Payload
+          cp -a build/ios/iphoneos/Runner.app dist/Payload/Runner.app
+          find dist/Payload -name '.DS_Store' -delete
+          (cd dist && zip -qry -9 FlClash-ios-arm64-unsigned.ipa Payload)
+          shasum -a 256 dist/FlClash-ios-arm64-unsigned.ipa | tee dist/FlClash-ios-arm64-unsigned.ipa.sha256
+          ls -lh dist/FlClash-ios-arm64-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlClash-ios-arm64-unsigned-ipa
+          path: |
+            dist/FlClash-ios-arm64-unsigned.ipa
+            dist/FlClash-ios-arm64-unsigned.ipa.sha256
+          retention-days: 30
