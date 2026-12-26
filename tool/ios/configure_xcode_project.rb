@@ -61,7 +61,7 @@ ensure_file_ref(runner_group, 'Runner.entitlements')
 # 2. Concord.framework reference (embedded once in Runner.app/Frameworks, linked by both targets)
 frameworks_group = project.frameworks_group
 concord_ref = frameworks_group.files.find { |f| f.path == 'Frameworks/Concord.framework' } ||
-              frameworks_group.new_reference('Frameworks/Concord.framework', :source_root)
+              frameworks_group.new_reference('Frameworks/Concord.framework', :project)
 concord_ref.last_known_file_type = 'wrapper.framework'
 
 unless runner.frameworks_build_phase.files_references.include?(concord_ref)
@@ -240,6 +240,7 @@ podfile_content = <<~RUBY
         config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '#{MIN_IOS}'
         config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
         config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
+        config.build_settings['CODE_SIGNING_IDENTITY'] = ''
         config.build_settings['EXPANDED_CODE_SIGN_IDENTITY'] = ''
         config.build_settings['ENABLE_BITCODE'] = 'NO'
       end

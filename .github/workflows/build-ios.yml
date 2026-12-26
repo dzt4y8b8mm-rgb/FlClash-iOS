@@ -61,10 +61,18 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
+      - name: Cache Concord.framework
+        id: concord-cache
+        uses: actions/cache@v4
+        with:
+          path: ios/Frameworks/Concord.framework
+          key: concord-fw-ios-arm64-${{ hashFiles('tool/ios/build_concord_framework.sh', 'concord/Cargo.lock', 'concord/bins/ios/**', 'concord/crates/**') }}-${{ env.IPHONEOS_DEPLOYMENT_TARGET }}-${{ env.FLCLASH_BUNDLE_ID }}
+
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           key: ios-arm64-v1
+          cache-on-failure: true
           workspaces: |
             concord
             plugins/native/rust
@@ -83,6 +91,7 @@ jobs:
           cache: true
 
       - name: Build Concord.framework (aarch64-apple-ios)
+        if: steps.concord-cache.outputs.cache-hit != 'true'
         run: bash tool/ios/build_concord_framework.sh aarch64-apple-ios
 
       - name: Generate Flutter iOS project scaffolding
