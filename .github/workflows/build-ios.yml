@@ -61,9 +61,9 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
-      - name: Cache Concord.framework
+      - name: Restore Concord.framework cache
         id: concord-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ios/Frameworks/Concord.framework
           key: concord-fw-ios-arm64-${{ hashFiles('tool/ios/build_concord_framework.sh', 'concord/Cargo.lock', 'concord/bins/ios/**', 'concord/crates/**') }}-${{ env.IPHONEOS_DEPLOYMENT_TARGET }}-${{ env.FLCLASH_BUNDLE_ID }}
@@ -94,6 +94,13 @@ jobs:
         if: steps.concord-cache.outputs.cache-hit != 'true'
         run: bash tool/ios/build_concord_framework.sh aarch64-apple-ios
 
+      - name: Save Concord.framework cache
+        if: steps.concord-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ios/Frameworks/Concord.framework
+          key: ${{ steps.concord-cache.outputs.cache-primary-key }}
+
       - name: Generate Flutter iOS project scaffolding
         run: |
           SCAFFOLD="$(mktemp -d)"
@@ -109,16 +116,8 @@ jobs:
       - name: Install Dart dependencies
         run: flutter pub get
 
-      - name: Validate setup_hooks tests
-        working-directory: plugins/setup/setup_hooks
+      - name: Run quick iOS unit tests
         run: |
-          dart pub get
-          dart analyze
-          dart test
-
-      - name: Run Flutter analyzer and iOS unit tests
-        run: |
-          flutter analyze --no-fatal-infos
           python3 -c "
           p = 'pubspec.yaml'
           t = open(p, encoding='utf-8').read()

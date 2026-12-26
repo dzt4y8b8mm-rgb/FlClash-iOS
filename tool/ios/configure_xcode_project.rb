@@ -161,10 +161,12 @@ tunnel.build_configurations.each do |config|
   bs['SWIFT_VERSION'] = '5.0'
   bs['SWIFT_OBJC_BRIDGING_HEADER'] = 'PacketTunnel/PacketTunnel-Bridging-Header.h'
   bs['INFOPLIST_FILE'] = 'PacketTunnel/Info.plist'
+  bs['GENERATE_INFOPLIST_FILE'] = 'NO'
   bs['CODE_SIGN_ENTITLEMENTS'] = 'PacketTunnel/PacketTunnel.entitlements'
   bs['APPLICATION_EXTENSION_API_ONLY'] = 'YES'
   bs['SKIP_INSTALL'] = 'YES'
   bs['WRAPPER_EXTENSION'] = 'appex'
+  bs['ENABLE_USER_SCRIPT_SANDBOXING'] = 'NO'
   bs['FRAMEWORK_SEARCH_PATHS'] = ['$(inherited)', '$(PROJECT_DIR)/Frameworks']
   bs['LD_RUNPATH_SEARCH_PATHS'] = ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']
   bs['OTHER_LDFLAGS'] = ['$(inherited)', '-lresolv']
