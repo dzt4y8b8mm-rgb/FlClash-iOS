@@ -362,23 +362,35 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func readProvisioningAppGroups() -> [String] {
-        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-              let data = try? Data(contentsOf: url),
-              let startRange = data.range(of: Data("<?xml".utf8)),
-              let endRange = data.range(of: Data("</plist>".utf8), in: startRange.lowerBound..<data.endIndex) else {
-            return []
+        let candidateUrls: [URL] = [
+            Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+            Bundle.main.bundleURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("embedded.mobileprovision"),
+        ].compactMap { $0 }
+
+        for url in candidateUrls {
+            guard let data = try? Data(contentsOf: url),
+                  let startRange = data.range(of: Data("<?xml".utf8)),
+                  let endRange = data.range(of: Data("</plist>".utf8), in: startRange.lowerBound..<data.endIndex) else {
+                continue
+            }
+            let plistData = data.subdata(in: startRange.lowerBound..<endRange.upperBound)
+            if let plist = try? PropertyListSerialization.propertyList(
+                from: plistData,
+                options: [],
+                format: nil
+            ) as? [String: Any],
+               let entitlements = plist["Entitlements"] as? [String: Any],
+               let groups = entitlements["com.apple.security.application-groups"] as? [String] {
+                let valid = groups.filter { !$0.isEmpty }.sorted()
+                if !valid.isEmpty {
+                    return valid
+                }
+            }
         }
-        let plistData = data.subdata(in: startRange.lowerBound..<endRange.upperBound)
-        guard let plist = try? PropertyListSerialization.propertyList(
-            from: plistData,
-            options: [],
-            format: nil
-        ) as? [String: Any],
-              let entitlements = plist["Entitlements"] as? [String: Any],
-              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
-            return []
-        }
-        return groups.filter { !$0.isEmpty }.sorted()
+        return []
     }
 
     private func resolveAppGroupContainer() -> URL? {
