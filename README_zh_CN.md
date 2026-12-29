@@ -17,6 +17,10 @@
 
 </div>
 
+> [!NOTE]
+> 本仓库在上游 Flutter 界面和 Concord 内核之上加入了社区 iOS 移植。无签名 IPA 的云构建、签名安装和当前限制见
+> [iOS 移植构建与签名说明](IOS_PORT_zh_CN.md)。上游 FlClash 本身不提供 iOS 版本。
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="snapshots/preview-dark.png">

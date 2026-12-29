@@ -17,6 +17,11 @@ A multi-platform proxy client based on the Concord core. Simple to use, open sou
 
 </div>
 
+> [!NOTE]
+> This fork adds a community iOS port on top of the upstream Flutter UI and Concord core. See
+> [iOS port build and signing guide](IOS_PORT_zh_CN.md) (Chinese) for the unsigned IPA workflow, signing
+> requirements, and current limitations. Upstream FlClash itself does not ship an iOS target.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="snapshots/preview-dark.png">
