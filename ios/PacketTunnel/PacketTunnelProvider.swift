@@ -11,7 +11,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private var client: ConcordClient?
     private var memorySource: DispatchSourceMemoryPressure?
-    private var pathMonitor: NWPathMonitor?
+    private var pathMonitor: Network.NWPathMonitor?
     private var pathDebounceWork: DispatchWorkItem?
     private var lastPathInterfaceSignature: String?
     private var tunnelDnsHosts: Set<String> = []
@@ -317,8 +317,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func startNetworkMonitor(rpc: ConcordClient) {
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self, weak rpc] path in
+        let monitor = Network.NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self, weak rpc] (path: Network.NWPath) in
             guard let self = self else { return }
             self.pathDebounceWork?.cancel()
             let work = DispatchWorkItem { [weak self, weak rpc] in

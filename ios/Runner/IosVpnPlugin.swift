@@ -31,13 +31,13 @@ private func readRunnerSystemDnsServers() -> [String] {
 
 private final class IosNetworkStreamHandler: NSObject, FlutterStreamHandler {
     private let queue = DispatchQueue(label: "com.follow.clash.ios.network", qos: .utility)
-    private var monitor: NWPathMonitor?
+    private var monitor: Network.NWPathMonitor?
     private var eventSink: FlutterEventSink?
     private var debounceWork: DispatchWorkItem?
 
     func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         self.eventSink = events
-        let monitor = NWPathMonitor()
+        let monitor = Network.NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             self?.scheduleEmit(for: path)
         }
@@ -60,7 +60,7 @@ private final class IosNetworkStreamHandler: NSObject, FlutterStreamHandler {
         monitor?.cancel()
     }
 
-    private func scheduleEmit(for path: NWPath) {
+    private func scheduleEmit(for path: Network.NWPath) {
         debounceWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.emit(path: path)
@@ -69,7 +69,7 @@ private final class IosNetworkStreamHandler: NSObject, FlutterStreamHandler {
         queue.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
-    private func emit(path: NWPath) {
+    private func emit(path: Network.NWPath) {
         let wifi = path.usesInterfaceType(.wifi)
         let vpn = path.availableInterfaces.contains { iface in
             iface.type == .other && iface.name.hasPrefix("utun")
