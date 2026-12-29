@@ -340,7 +340,7 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             let targetId = self.providerBundleId
             let matched = managers?.first(where: { manager in
                 (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == targetId
-            }) ?? managers?.first
+            })
             self.cachedManager = matched
             completion(matched, nil)
         }
