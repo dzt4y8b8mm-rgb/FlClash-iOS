@@ -78,6 +78,13 @@ gh workflow run build-ios.yml \
 如果安装工具会自动改写 Bundle ID 或移除扩展 entitlement，请改用能保留完整扩展签名的方式；也可以直接用工作流重新构建成你的
 Bundle ID，再重新签名。
 
+### 使用 SideKite 签名
+
+仓库提供了可导入 SideKite 的 [FlClash-SideKite.entitlements](tool/ios/sidekite/FlClash-SideKite.entitlements) 和
+[SideKite 签名步骤](tool/ios/sidekite/README_zh_CN.md)。在 SideKite 的 **签名选项 → 应用权限** 中，主应用和
+`PacketTunnel` 扩展两个签名对象都要配置 App Groups 与 Network Extensions，并开启「共享目录兼容」后重新签名安装。
+出现 `APP_GROUP_UNAVAILABLE` 说明签名没有把经过描述文件授权的 App Group 写入 App 或扩展；不要只签主应用或跳过扩展。
+
 ## 从源码构建
 
 仓库使用 Git 子模块获取 Concord 和 `prism_ui`。本地检查时先执行：
