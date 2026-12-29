@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/ios_vpn.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/banner.dart';
 
 class IosManager extends ConsumerStatefulWidget {
   final Widget child;
@@ -21,6 +23,7 @@ class _IosManagerState extends ConsumerState<IosManager>
     with WidgetsBindingObserver {
   StreamSubscription<IosVpnStatus>? _statusSub;
   StreamSubscription<void>? _transportLostSub;
+  VpnOptions? _runningVpnOptions;
   bool _syncingBoot = false;
   bool _reconciling = false;
 
@@ -39,9 +42,18 @@ class _IosManagerState extends ConsumerState<IosManager>
       }
     });
 
+    ref.listenManual(isStartProvider, (prev, next) {
+      if (next && (coreIos?.isRunningInExtension ?? false)) {
+        _runningVpnOptions ??= ref.read(vpnOptionsProvider).value?.effective;
+      } else if (!next) {
+        _runningVpnOptions = null;
+      }
+    }, fireImmediately: true);
+
     ref.listenManual(vpnOptionsProvider, (_, next) {
       if (next.hasValue) {
         _scheduleBootSync();
+        _checkRunningVpnChange(next.value!.effective);
       }
     }, fireImmediately: true);
 
@@ -61,6 +73,30 @@ class _IosManagerState extends ConsumerState<IosManager>
         ),
       ),
       (_, _) => _scheduleBootSync(),
+    );
+  }
+
+  void _checkRunningVpnChange(VpnOptions requested) {
+    if (!mounted ||
+        !ref.read(initProvider) ||
+        !ref.read(isStartProvider) ||
+        !(coreIos?.isRunningInExtension ?? false)) {
+      return;
+    }
+    final running = _runningVpnOptions;
+    if (running == null) {
+      _runningVpnOptions = requested;
+      return;
+    }
+    if (running == requested) return;
+    dialogs.showBanner(
+      currentAppLocalizations.vpnConfigChangeDetected,
+      level: BannerLevel.warning,
+      onTap: () async {
+        if (!mounted || !ref.read(isStartProvider)) return;
+        _runningVpnOptions = ref.read(vpnOptionsProvider).value?.effective;
+        await ref.read(coreActionProvider.notifier).restartCore();
+      },
     );
   }
 

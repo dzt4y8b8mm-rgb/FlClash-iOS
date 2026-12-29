@@ -232,12 +232,36 @@ class ProfilesAction extends _$ProfilesAction {
     final platformFile = await globalState.safeRun(picker.pickerFile);
     if (platformFile == null) return;
     final bytes = await platformFile.readBytes();
+    await _importProfileBytes(bytes, label: platformFile.name);
+  }
+
+  Future<void> addProfileFromFilePath(
+    String filePath, {
+    String? label,
+    bool deleteSource = false,
+  }) async {
+    final file = File(filePath);
+    try {
+      if (!await file.exists()) return;
+      final bytes = await file.readAsBytes();
+      final resolvedLabel = (label != null && label.isNotEmpty)
+          ? label
+          : basename(filePath);
+      await _importProfileBytes(bytes, label: resolvedLabel);
+    } finally {
+      if (deleteSource) {
+        await file.safeDelete();
+      }
+    }
+  }
+
+  Future<void> _importProfileBytes(Uint8List bytes, {required String label}) async {
     globalState.navigatorKey.currentState?.popUntil((route) => route.isFirst);
     ref.read(currentPageLabelProvider.notifier).toProfiles();
     final profile = await globalState.loadingRun(
       tag: LoadingTag.profiles,
       () => _withAgeSecretKey(
-        Profile.normal(label: platformFile.name),
+        Profile.normal(label: label),
         (profile) => profile.saveFile(bytes, validate: _validateProfile),
       ),
       title: currentAppLocalizations.addProfile,

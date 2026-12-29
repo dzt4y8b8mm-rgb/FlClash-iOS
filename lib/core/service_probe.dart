@@ -185,9 +185,70 @@ final Map<String, IpInfo Function(String)> ipInfoSources = {
   'https://ident.me/json': _json(IpInfo.fromIdentMeJson),
 };
 
+IpInfo parseRealIpJson(Map<String, dynamic> json) {
+  return switch (json) {
+    {'ip': final String ip, 'iso_code': final String countryCode}
+        when ip.isNotEmpty =>
+      IpInfo(ip: ip, countryCode: countryCode),
+    {'ip': final String ip} when ip.isNotEmpty => IpInfo(
+      ip: ip,
+      countryCode: '',
+    ),
+    _ => throw const FormatException('invalid realip json'),
+  };
+}
+
+IpInfo parseIpipNetJson(Map<String, dynamic> json) {
+  if (json case {
+    'ret': 'ok',
+    'data': {'ip': final String ip, 'location': final List<dynamic> loc},
+  } when ip.isNotEmpty) {
+    final first = loc.isNotEmpty ? '${loc[0]}' : '';
+    final second = loc.length > 1 ? '${loc[1]}' : '';
+    return IpInfo(
+      ip: ip,
+      countryCode: _countryCodeFromChineseName(first, second),
+    );
+  }
+  throw const FormatException('invalid ipip.net json');
+}
+
+String _countryCodeFromChineseName(String country, String region) {
+  if (country == '中国') {
+    return switch (region) {
+      '香港' => 'HK',
+      '澳门' => 'MO',
+      '台湾' => 'TW',
+      _ => 'CN',
+    };
+  }
+  return switch (country) {
+    '香港' => 'HK',
+    '澳门' => 'MO',
+    '台湾' => 'TW',
+    '美国' => 'US',
+    '日本' => 'JP',
+    '新加坡' => 'SG',
+    '韩国' => 'KR',
+    '英国' => 'GB',
+    '德国' => 'DE',
+    '法国' => 'FR',
+    '加拿大' => 'CA',
+    '澳大利亚' => 'AU',
+    '俄罗斯' => 'RU',
+    '荷兰' => 'NL',
+    '印度' => 'IN',
+    '马来西亚' => 'MY',
+    '泰国' => 'TH',
+    '越南' => 'VN',
+    '土耳其' => 'TR',
+    _ => '',
+  };
+}
+
 final Map<String, IpInfo Function(String)> directIpHttpSources = {
-  'https://myip.ipip.net/json': _json(IpInfo.fromIpipNetJson),
-  'https://realip.cc/json': _json(IpInfo.fromRealIpJson),
+  'https://myip.ipip.net/json': _json(parseIpipNetJson),
+  'https://realip.cc/json': _json(parseRealIpJson),
   'https://www.cloudflare.com/cdn-cgi/trace': IpInfo.fromCloudflareTrace,
   'https://api.ip.sb/geoip': _json(IpInfo.fromIpSbJson),
   'https://ipinfo.io/json': _json(IpInfo.fromIpInfoIoJson),

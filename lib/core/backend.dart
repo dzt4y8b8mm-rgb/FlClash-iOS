@@ -18,6 +18,9 @@ abstract class CoreBackend {
   /// Core to write to.
   bool get bindsSessions => false;
 
+  /// Whether the Core runs inside the Flutter host process right now.
+  bool get isInProcess => false;
+
   /// Asked at each desktop launch: what, if anything, it needs the Helper for.
   Object? Function() helperDemand = _none;
 

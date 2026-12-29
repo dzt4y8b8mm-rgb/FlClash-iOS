@@ -34,6 +34,9 @@ class SystemAction extends _$SystemAction {
   }
 
   Future<bool?> openAppSettings() async {
+    if (system.isIOS) {
+      return iosVpn?.openAppSettings();
+    }
     return app?.openAppSettings();
   }
 

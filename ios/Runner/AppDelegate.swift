@@ -13,7 +13,7 @@ import UIKit
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         if let url = launchOptions?[.url] as? URL {
-            enqueueLink(url.absoluteString)
+            enqueueIncomingUrl(url)
         }
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
@@ -59,8 +59,41 @@ import UIKit
         open url: URL,
         options: [UIApplication.OpenURLOptionsKey: Any] = [:]
     ) -> Bool {
-        enqueueLink(url.absoluteString)
+        enqueueIncomingUrl(url)
         return super.application(app, open: url, options: options) || true
+    }
+
+    func enqueueIncomingUrl(_ url: URL) {
+        if url.isFileURL {
+            if let staged = stageIncomingFile(url) {
+                enqueueLink(staged.absoluteString)
+            }
+            return
+        }
+        enqueueLink(url.absoluteString)
+    }
+
+    private func stageIncomingFile(_ url: URL) -> URL? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        let fm = FileManager.default
+        let inboxDir = fm.temporaryDirectory.appendingPathComponent("flclash_inbox", isDirectory: true)
+        try? fm.createDirectory(at: inboxDir, withIntermediateDirectories: true)
+        let rawName = url.lastPathComponent.isEmpty ? "profile.yaml" : url.lastPathComponent
+        let destUrl = inboxDir.appendingPathComponent("\(UUID().uuidString)_\(rawName)")
+        do {
+            if fm.fileExists(atPath: destUrl.path) {
+                try fm.removeItem(at: destUrl)
+            }
+            try fm.copyItem(at: url, to: destUrl)
+            return destUrl
+        } catch {
+            return nil
+        }
     }
 
     func enqueueLink(_ link: String) {

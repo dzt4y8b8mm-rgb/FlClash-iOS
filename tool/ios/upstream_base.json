@@ -1,0 +1,6 @@
+{
+  "upstream_url": "https://github.com/concord-net/FlClash.git",
+  "base_commit": "3bd22c49e67c1ae805a6278d102bd317435ad844",
+  "base_tag": "v0.9.7",
+  "base_version": "0.9.7+2026110401"
+}

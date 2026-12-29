@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:fl_clash/common/recipe.dart';
 import 'package:fl_clash/core/api/channels/ios_ipc_client.dart';
 import 'package:fl_clash/core/desktop/ipc_auth.dart';
+import 'package:fl_clash/core/service_probe.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:test/test.dart';
@@ -71,7 +72,7 @@ void main() {
 
   group('Direct IP parsers', () {
     test('parses ipip.net mainland China and Hong Kong responses', () {
-      final cn = IpInfo.fromIpipNetJson({
+      final cn = parseIpipNetJson({
         'ret': 'ok',
         'data': {
           'ip': '114.114.114.114',
@@ -81,7 +82,7 @@ void main() {
       expect(cn.ip, '114.114.114.114');
       expect(cn.countryCode, 'CN');
 
-      final hk = IpInfo.fromIpipNetJson({
+      final hk = parseIpipNetJson({
         'ret': 'ok',
         'data': {
           'ip': '1.2.3.4',
@@ -93,14 +94,14 @@ void main() {
     });
 
     test('parses realip.cc responses with and without iso_code', () {
-      final full = IpInfo.fromRealIpJson({
+      final full = parseRealIpJson({
         'ip': '223.5.5.5',
         'iso_code': 'CN',
       });
       expect(full.ip, '223.5.5.5');
       expect(full.countryCode, 'CN');
 
-      final bare = IpInfo.fromRealIpJson({'ip': '223.6.6.6'});
+      final bare = parseRealIpJson({'ip': '223.6.6.6'});
       expect(bare.ip, '223.6.6.6');
       expect(bare.countryCode, '');
     });

@@ -167,9 +167,13 @@ class System {
   Future<void> exit() async {
     if (system.isAndroid) {
       await SystemNavigator.pop();
+    } else if (system.isIOS) {
+      _terminateIosProcess();
     }
   }
 }
+
+Never _terminateIosProcess() => exit(0);
 
 final system = System();
 

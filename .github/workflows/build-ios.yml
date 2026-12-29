@@ -11,10 +11,6 @@ on:
         description: 'App Group Identifier (defaults to group.<bundle_id>)'
         required: false
         default: 'group.com.follow.clash'
-  push:
-    branches:
-      - 'ios*'
-      - 'main'
 
 concurrency:
   group: build-ios-${{ github.ref }}
@@ -127,7 +123,14 @@ jobs:
           t = t.replace('setup:\n      build_assets: true', 'setup:\n      build_assets: false')
           open(p, 'w', encoding='utf-8').write(t)
           "
-          flutter test test/core/ios_ipc_client_test.dart test/application_test.dart
+          flutter test \
+            test/core/ios_ipc_client_test.dart \
+            test/application_test.dart \
+            test/common/network_test.dart \
+            test/common/link_test.dart \
+            test/lint/layer_direction_test.dart \
+            test/lint/ui_layer_singleton_test.dart \
+            test/lint/length_ratchet_test.dart
           git checkout -- pubspec.yaml
 
       - name: Configure Xcode project (Runner + PacketTunnel + Concord.framework)

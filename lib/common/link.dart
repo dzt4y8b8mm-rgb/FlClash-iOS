@@ -90,15 +90,24 @@ class LinkManager {
       (Platform.isAndroid || Platform.isIOS) ? androidLinks() : desktopLinks();
 
   Future<void> initAppLinksListen(
-    Function(String url) installConfigCallBack,
-  ) async {
+    Function(String url) installConfigCallBack, {
+    void Function(Uri fileUri)? onFileLink,
+  }) async {
     destroy();
     subscription = uriLinkStream().listen((uri) {
-      _handle(uri, installConfigCallBack);
+      _handle(uri, installConfigCallBack, onFileLink: onFileLink);
     });
   }
 
-  void _handle(Uri uri, Function(String url) installConfigCallBack) {
+  void _handle(
+    Uri uri,
+    Function(String url) installConfigCallBack, {
+    void Function(Uri fileUri)? onFileLink,
+  }) {
+    if (uri.scheme == 'file') {
+      onFileLink?.call(uri);
+      return;
+    }
     if (!protocolSchemes.contains(uri.scheme)) {
       return;
     }

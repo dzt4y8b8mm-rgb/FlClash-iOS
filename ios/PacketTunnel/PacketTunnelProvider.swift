@@ -7,14 +7,29 @@ import os.log
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let logger = OSLog(subsystem: "com.follow.clash.PacketTunnel", category: "Tunnel")
     private let workQueue = DispatchQueue(label: "com.follow.clash.PacketTunnel.work", qos: .userInitiated)
+    private let metaLock = NSLock()
 
     private var client: ConcordClient?
     private var memorySource: DispatchSourceMemoryPressure?
     private var pathMonitor: NWPathMonitor?
+    private var pathDebounceWork: DispatchWorkItem?
     private var lastPathInterfaceSignature: String?
     private var tunnelDnsHosts: Set<String> = []
     private var sessionFilePath: String?
-    private var activeSessionMetadata: Data?
+    private var _activeSessionMetadata: Data?
+
+    private var activeSessionMetadata: Data? {
+        get {
+            metaLock.lock()
+            defer { metaLock.unlock() }
+            return _activeSessionMetadata
+        }
+        set {
+            metaLock.lock()
+            _activeSessionMetadata = newValue
+            metaLock.unlock()
+        }
+    }
 
     override func startTunnel(
         options: [String: NSObject]?,
@@ -51,17 +66,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         _ messageData: Data,
         completionHandler: ((Data?) -> Void)?
     ) {
+        let command = String(data: messageData, encoding: .utf8) ?? ""
+        if command == "status" || command == "ping" {
+            completionHandler?(self.activeSessionMetadata)
+        } else {
+            completionHandler?(nil)
+        }
+    }
+
+    override func sleep(completionHandler: @escaping () -> Void) {
+        completionHandler()
+    }
+
+    override func wake() {
         workQueue.async { [weak self] in
-            guard let self = self else {
-                completionHandler?(nil)
-                return
+            guard let self = self, let rpc = self.client else { return }
+            let dnsServers = self.readUnderlyingDnsServers()
+            var params: [String: Any] = ["interfaceChanged": false]
+            if !dnsServers.isEmpty {
+                params["dnsServers"] = dnsServers
             }
-            let command = String(data: messageData, encoding: .utf8) ?? ""
-            if command == "status" || command == "ping" {
-                completionHandler?(self.activeSessionMetadata)
-            } else {
-                completionHandler?(nil)
-            }
+            _ = try? rpc.call(method: "network.update", params: params, timeout: 3.0)
         }
     }
 
@@ -209,7 +234,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                             "reason": "no saved profile",
                             "selection": [:] as [String: String],
                             "options": [:] as [String: Any],
-                            "host": [:] as [String: Any],
+                            "host": config.platformSecrets,
                             "tailscaleInbound": [:] as [String: Any],
                         ],
                     ],
@@ -246,6 +271,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func performStop() {
+        pathDebounceWork?.cancel()
+        pathDebounceWork = nil
         pathMonitor?.cancel()
         pathMonitor = nil
 
@@ -292,24 +319,34 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func startNetworkMonitor(rpc: ConcordClient) {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self, weak rpc] path in
-            guard let self = self, let rpc = rpc else { return }
-            let interfaces = path.availableInterfaces
-                .filter { $0.type != .other }
-                .map { "\($0.name):\($0.type)" }
-                .sorted()
-                .joined(separator: ",")
-            let interfaceChanged = self.lastPathInterfaceSignature != nil
-                && self.lastPathInterfaceSignature != interfaces
-            self.lastPathInterfaceSignature = interfaces
+            guard let self = self else { return }
+            self.pathDebounceWork?.cancel()
+            let work = DispatchWorkItem { [weak self, weak rpc] in
+                guard let self = self, let rpc = rpc else { return }
+                let interfaces = path.availableInterfaces
+                    .filter { $0.type != .other }
+                    .map { "\($0.name):\($0.type)" }
+                    .sorted()
+                    .joined(separator: ",")
+                let previous = self.lastPathInterfaceSignature
+                if !interfaces.isEmpty {
+                    self.lastPathInterfaceSignature = interfaces
+                }
+                let interfaceChanged = previous != nil
+                    && !interfaces.isEmpty
+                    && previous != interfaces
 
-            let dnsServers = self.readUnderlyingDnsServers()
-            var params: [String: Any] = [
-                "interfaceChanged": interfaceChanged,
-            ]
-            if !dnsServers.isEmpty {
-                params["dnsServers"] = dnsServers
+                let dnsServers = self.readUnderlyingDnsServers()
+                var params: [String: Any] = [
+                    "interfaceChanged": interfaceChanged,
+                ]
+                if !dnsServers.isEmpty {
+                    params["dnsServers"] = dnsServers
+                }
+                _ = try? rpc.call(method: "network.update", params: params, timeout: 3.0)
             }
-            _ = try? rpc.call(method: "network.update", params: params, timeout: 3.0)
+            self.pathDebounceWork = work
+            self.workQueue.asyncAfter(deadline: .now() + 0.25, execute: work)
         }
         monitor.start(queue: workQueue)
         self.pathMonitor = monitor

@@ -127,5 +127,26 @@ void main() {
 
       expect(asked, isFalse);
     });
+
+    test('ignores link-local and Clash TUN virtual addresses on iOS 5G + VPN', () async {
+      listing([
+        _FakeInterface('en0', [_v6('fe80::1234')]),
+        _FakeInterface('awdl0', [_v6('fe80::5678')]),
+        _FakeInterface('utun4', [_v4('198.18.0.1'), _v6('fdfe:dcba:9876::1')]),
+        _FakeInterface('pdp_ip0', [_v4('10.24.56.78')]),
+      ]);
+
+      expect(await getLocalIpAddress(), '10.24.56.78');
+    });
+
+    test('returns empty string when only link-local addresses exist', () async {
+      listing([
+        _FakeInterface('utun0', [_v6('fe80::1')]),
+        _FakeInterface('awdl0', [_v6('fe80::2')]),
+        _FakeInterface('en0', [_v4('169.254.10.20')]),
+      ]);
+
+      expect(await getLocalIpAddress(), '');
+    });
   });
 }

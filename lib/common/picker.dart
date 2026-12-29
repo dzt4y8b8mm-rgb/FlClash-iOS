@@ -13,14 +13,17 @@ import 'path.dart';
 import 'system.dart';
 
 class Picker {
+  Future<String?> _initialDirectory() async =>
+      system.isIOS ? null : await appPath.downloadDirPath;
+
   Future<PlatformFile?> pickerFile() async {
-    return FilePicker.pickFile(initialDirectory: await appPath.downloadDirPath);
+    return FilePicker.pickFile(initialDirectory: await _initialDirectory());
   }
 
   Future<Uri?> saveFile(String fileName, Uint8List bytes) async {
     final uri = await FilePicker.saveFile(
       fileName: fileName,
-      initialDirectory: await appPath.downloadDirPath,
+      initialDirectory: await _initialDirectory(),
       bytes: bytes,
     );
     if (!system.isAndroid && !system.isIOS && uri != null && uri.scheme == 'file') {
@@ -38,7 +41,7 @@ class Picker {
     final bytes = await localFile.readAsBytes();
     final uri = await FilePicker.saveFile(
       fileName: fileName,
-      initialDirectory: await appPath.downloadDirPath,
+      initialDirectory: await _initialDirectory(),
       bytes: bytes,
     );
     await localFile.safeDelete();

@@ -31,6 +31,9 @@ void main() {
         SharedPreferencesStorePlatform.instance = AtomicFilePreferencesStore(
           appPath.sharedPreferencesPath,
         );
+      } else if (Platform.isIOS) {
+        AppPath.iosHomePathResolver = () async =>
+            (await iosVpn?.getPaths())?.homePath;
       }
       FlutterError.onError = (details) {
         Future.microtask(() {

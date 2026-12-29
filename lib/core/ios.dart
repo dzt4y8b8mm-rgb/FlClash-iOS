@@ -41,6 +41,9 @@ class CoreIos extends CoreBackend {
 
   bool get isLocalConnected => _channel.isLocalConnected;
 
+  @override
+  bool get isInProcess => !isRunningInExtension;
+
   /// Fires when an active PacketTunnel Unix socket drops unexpectedly (e.g.
   /// after iOS background suspension or extension teardown) so [IosManager]
   /// can reconcile without leaving the app stuck in a disconnected state.
@@ -223,7 +226,17 @@ class CoreIos extends CoreBackend {
   @override
   Future<CoreLifecycleResult> restart() => _requestRun((revision) async {
     _channel.disconnect();
-    return _start(revision);
+    try {
+      final status = await _vpn.getStatus();
+      if (status.connected) {
+        await _vpn.stopVpn();
+      }
+    } catch (_) {}
+    _channel.connectLocal();
+    return CoreLifecycleResult(
+      revision: revision,
+      outcome: CoreLifecycleOutcome.applied,
+    );
   });
 
   @override

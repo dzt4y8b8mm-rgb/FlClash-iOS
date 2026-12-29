@@ -91,32 +91,66 @@ class ApplicationState extends ConsumerState<Application> {
   }
 
   void _initLink() {
-    linkManager.initAppLinksListen((url) async {
-      unawaited(window?.show());
-      final message = currentAppLocalizations.createProfileFromUrlTip(url);
-      final parts = message.split(url);
-      final res = await dialogs.showMessage(
-        title: currentAppLocalizations.addProfile,
-        message: TextSpan(
-          children: [
-            TextSpan(text: parts.first),
-            TextSpan(
-              text: url,
-              style: TextStyle(
-                color: context.colorScheme.primary,
-                decoration: TextDecoration.underline,
-                decorationColor: context.colorScheme.primary,
+    linkManager.initAppLinksListen(
+      (url) async {
+        unawaited(window?.show());
+        final message = currentAppLocalizations.createProfileFromUrlTip(url);
+        final parts = message.split(url);
+        final res = await dialogs.showMessage(
+          title: currentAppLocalizations.addProfile,
+          message: TextSpan(
+            children: [
+              TextSpan(text: parts.first),
+              TextSpan(
+                text: url,
+                style: TextStyle(
+                  color: context.colorScheme.primary,
+                  decoration: TextDecoration.underline,
+                  decorationColor: context.colorScheme.primary,
+                ),
               ),
-            ),
-            if (parts.length > 1) TextSpan(text: parts.last),
-          ],
-        ),
-      );
-      if (res != true) return;
-      unawaited(
-        ref.read(profilesActionProvider.notifier).addProfileFromLink(url),
-      );
-    });
+              if (parts.length > 1) TextSpan(text: parts.last),
+            ],
+          ),
+        );
+        if (res != true) return;
+        unawaited(
+          ref.read(profilesActionProvider.notifier).addProfileFromLink(url),
+        );
+      },
+      onFileLink: (fileUri) async {
+        final filePath = fileUri.toFilePath();
+        final isStagedInbox = filePath.contains('flclash_inbox');
+        var fileName = fileUri.pathSegments.isNotEmpty
+            ? fileUri.pathSegments.last
+            : 'profile.yaml';
+        if (isStagedInbox) {
+          final sep = fileName.indexOf('_');
+          if (sep == 36 && fileName.length > 37) {
+            fileName = fileName.substring(37);
+          }
+        }
+        final res = await dialogs.showMessage(
+          title: currentAppLocalizations.addProfile,
+          message: TextSpan(text: fileName),
+        );
+        if (res != true) {
+          if (isStagedInbox) {
+            unawaited(File(filePath).safeDelete());
+          }
+          return;
+        }
+        unawaited(
+          ref
+              .read(profilesActionProvider.notifier)
+              .addProfileFromFilePath(
+                filePath,
+                label: fileName,
+                deleteSource: isStagedInbox,
+              ),
+        );
+      },
+    );
   }
 
   void _autoUpdateProfilesTask() {

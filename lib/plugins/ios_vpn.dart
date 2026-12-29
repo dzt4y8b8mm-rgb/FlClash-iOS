@@ -266,6 +266,15 @@ class IosVpn {
     } catch (_) {}
   }
 
+  Future<bool> openAppSettings() async {
+    try {
+      return await _methodChannel.invokeMethod<bool>('openAppSettings') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> writeBootConfig(Map<String, Object?> payload) async {
     final paths = await getPaths();
     final target = File(paths.bootPath);

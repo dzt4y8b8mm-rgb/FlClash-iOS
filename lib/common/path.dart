@@ -7,7 +7,6 @@ import 'package:fl_clash/common/future.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/snowflake.dart';
 import 'package:fl_clash/common/system.dart';
-import 'package:fl_clash/plugins/ios_vpn.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
@@ -19,6 +18,8 @@ class AppPath {
   late ResolveOnce<Directory> _tempDir;
   Completer<Directory> cacheDir = Completer();
 
+  static Future<String?> Function()? iosHomePathResolver;
+
   @visibleForTesting
   static Future<Directory> Function() supportDirectory =
       _defaultSupportDirectory;
@@ -26,9 +27,9 @@ class AppPath {
   static Future<Directory> _defaultSupportDirectory() async {
     if (Platform.isIOS) {
       try {
-        final paths = await iosVpn?.getPaths();
-        if (paths != null && paths.homePath.isNotEmpty) {
-          final dir = Directory(paths.homePath);
+        final homePath = await iosHomePathResolver?.call();
+        if (homePath != null && homePath.isNotEmpty) {
+          final dir = Directory(homePath);
           if (!await dir.exists()) {
             await dir.create(recursive: true);
           }

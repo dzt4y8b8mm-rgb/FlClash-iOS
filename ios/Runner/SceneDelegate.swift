@@ -9,8 +9,8 @@ class SceneDelegate: FlutterSceneDelegate {
     ) {
         super.scene(scene, willConnectTo: session, options: connectionOptions)
         for context in connectionOptions.urlContexts {
-            (UIApplication.shared.delegate as? AppDelegate)?.enqueueLink(
-                context.url.absoluteString
+            (UIApplication.shared.delegate as? AppDelegate)?.enqueueIncomingUrl(
+                context.url
             )
         }
     }
@@ -21,8 +21,8 @@ class SceneDelegate: FlutterSceneDelegate {
     ) {
         super.scene(scene, openURLContexts: URLContexts)
         for context in URLContexts {
-            (UIApplication.shared.delegate as? AppDelegate)?.enqueueLink(
-                context.url.absoluteString
+            (UIApplication.shared.delegate as? AppDelegate)?.enqueueIncomingUrl(
+                context.url
             )
         }
     }

@@ -293,6 +293,16 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             let level = (call.arguments as? [String: Any])?["level"] as? Int32 ?? 0
             concord_memory_pressure(level)
             result(true)
+        case "openAppSettings":
+            DispatchQueue.main.async {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else {
+                    result(false)
+                    return
+                }
+                UIApplication.shared.open(url, options: [:]) { ok in
+                    result(ok)
+                }
+            }
         default:
             result(FlutterMethodNotImplemented)
         }
