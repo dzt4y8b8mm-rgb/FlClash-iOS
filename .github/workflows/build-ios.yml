@@ -30,7 +30,7 @@ env:
 jobs:
   build-ios:
     name: Build FlClash iOS (arm64 unsigned IPA)
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - name: Configure git HTTPS rewrite for submodules
