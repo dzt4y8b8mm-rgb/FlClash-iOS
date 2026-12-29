@@ -26,6 +26,8 @@ class CoreIos extends CoreBackend {
 
   final StreamController<String> _crashController =
       StreamController<String>.broadcast();
+  final StreamController<void> _transportLostController =
+      StreamController<void>.broadcast();
   late final StreamSubscription<ChannelEvent> _eventsSub;
   Future<CoreLifecycleResult>? _closeOperation;
   Future<void> _lastOperation = Future<void>.value();
@@ -33,15 +35,22 @@ class CoreIos extends CoreBackend {
 
   bool get _closed => _closeOperation != null;
 
+  bool get isConnected => _channel.isConnected;
+
   bool get isRunningInExtension => _channel.isExtensionConnected;
+
+  bool get isLocalConnected => _channel.isLocalConnected;
+
+  /// Fires when an active PacketTunnel Unix socket drops unexpectedly (e.g.
+  /// after iOS background suspension or extension teardown) so [IosManager]
+  /// can reconcile without leaving the app stuck in a disconnected state.
+  Stream<void> get transportLost => _transportLostController.stream;
 
   CoreIos._(this._vpn, this._channel, this._client, this.api) {
     _eventsSub = _channel.events.listen((event) {
       if (event is ChannelDisconnected &&
           !_channel.lastDisconnectWasIntentional &&
           !_closed) {
-        // When PacketTunnel stops externally, IosManager handles switching back
-        // to local mode; only report unexpected local FFI drops as crashes.
         if (_channel.lastDisconnectWasLocal) {
           commonPrint.log(
             'iOS local Core session lost (gen ${event.generation}): ${event.error}',
@@ -50,6 +59,14 @@ class CoreIos extends CoreBackend {
           _crashController.add(
             coreSessionLostMessage(event.error, currentAppLocalizations),
           );
+        } else {
+          commonPrint.log(
+            'iOS PacketTunnel IPC session dropped (gen ${event.generation}): ${event.error}',
+            logLevel: LogLevel.warning,
+          );
+          if (!_transportLostController.isClosed) {
+            _transportLostController.add(null);
+          }
         }
       }
     });
@@ -136,7 +153,25 @@ class CoreIos extends CoreBackend {
     required String socketPath,
     required String token,
   }) async {
-    await _connectExtensionWithRetry(socketPath: socketPath, token: token);
+    await _requestRun((revision) async {
+      if (_closed) {
+        return CoreLifecycleResult(
+          revision: revision,
+          outcome: CoreLifecycleOutcome.superseded,
+        );
+      }
+      if (_channel.isAttachedToExtension(socketPath, token)) {
+        return CoreLifecycleResult(
+          revision: revision,
+          outcome: CoreLifecycleOutcome.coalesced,
+        );
+      }
+      await _connectExtensionWithRetry(socketPath: socketPath, token: token);
+      return CoreLifecycleResult(
+        revision: revision,
+        outcome: CoreLifecycleOutcome.applied,
+      );
+    });
   }
 
   Future<void> _connectExtensionWithRetry({
@@ -164,8 +199,25 @@ class CoreIos extends CoreBackend {
   }
 
   Future<void> attachToLocal() async {
-    if (_closed) return;
-    _channel.connectLocal();
+    await _requestRun((revision) async {
+      if (_closed) {
+        return CoreLifecycleResult(
+          revision: revision,
+          outcome: CoreLifecycleOutcome.superseded,
+        );
+      }
+      if (_channel.isLocalConnected) {
+        return CoreLifecycleResult(
+          revision: revision,
+          outcome: CoreLifecycleOutcome.coalesced,
+        );
+      }
+      _channel.connectLocal();
+      return CoreLifecycleResult(
+        revision: revision,
+        outcome: CoreLifecycleOutcome.applied,
+      );
+    });
   }
 
   @override
@@ -192,6 +244,7 @@ class CoreIos extends CoreBackend {
       await _eventsSub.cancel();
       await _client.close();
       await _channel.close();
+      await _transportLostController.close();
       await _crashController.close();
     }
   }

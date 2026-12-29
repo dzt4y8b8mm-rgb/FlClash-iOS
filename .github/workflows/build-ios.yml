@@ -145,7 +145,7 @@ jobs:
 
       - name: Build iOS Release (.app + PacketTunnel.appex, unsigned)
         run: |
-          flutter build ios --release --no-codesign --verbose
+          flutter build ios --release --no-codesign --dart-define=APP_ENV=stable --verbose
 
       - name: Verify Runner.app, PacketTunnel.appex, and Concord.framework
         run: |

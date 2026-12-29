@@ -156,8 +156,10 @@ Future<Recipe> sourceRecipeOf({
 typedef TransparentPorts = ({bool redir, bool tproxy});
 
 /// redir needs the original-destination lookup, tproxy IP_TRANSPARENT.
-TransparentPorts transparentPortsOf(String os) =>
-    (redir: os != 'windows', tproxy: os == 'linux' || os == 'android');
+TransparentPorts transparentPortsOf(String os) => (
+  redir: os != 'windows' && os != 'ios',
+  tproxy: os == 'linux' || os == 'android',
+);
 
 final transparentPorts = transparentPortsOf(Platform.operatingSystem);
 
@@ -288,9 +290,9 @@ Iterable<PatchEntry> _overrideEntries(
 
 Iterable<PatchEntry> _generalEntries(PatchInputs data, String os) {
   final config = data.patchConfig;
-  // Android shows neither row, yet its Core binds and marks every dial with
-  // them, so values restored from a desktop backup would fail each dial there.
-  final outboundRows = os != 'android';
+  // Android and iOS show neither row, yet their Core binds and marks every dial
+  // with them, so values restored from a desktop backup would fail dials there.
+  final outboundRows = os != 'android' && os != 'ios';
   return [
     ...switch (outboundRows
         ? config.interfaceNameMode

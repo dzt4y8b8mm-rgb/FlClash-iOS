@@ -41,6 +41,7 @@ void concord_close(uint64_t session);
 uint64_t concord_adopt_fd(int32_t fd);
 int32_t concord_listen(const char * _Nonnull path, const char * _Nonnull token);
 void concord_listen_stop(void);
+int32_t concord_runner_get_system_dns(char * _Nonnull out_buf, size_t out_len);
 
 #ifdef __cplusplus
 }

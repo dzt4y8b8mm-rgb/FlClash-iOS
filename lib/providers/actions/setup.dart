@@ -133,6 +133,7 @@ class SetupAction extends _$SetupAction
       },
     };
 
+    final systemDns = await iosVpn!.getSystemDns();
     await iosVpn!.writeBootConfig({
       'home': homePath,
       'vpnOptions': vpnOptions.toJson(),
@@ -140,6 +141,7 @@ class SetupAction extends _$SetupAction
       'excludedRoutes': patchConfig.tun.routeExcludeAddress,
       'bypassPrivateRoute': networkSetting.bypassPrivateRoute,
       'platform': platform,
+      'systemDns': systemDns,
     });
   }
 
@@ -197,7 +199,7 @@ class SetupAction extends _$SetupAction
       await vpn.stopVpn();
       await ios.attachToLocal();
       await ref.read(coreActionProvider.notifier).reattachIosTransport();
-      await ref.read(proxiesActionProvider.notifier).reloadGroups();
+      await applyProfile(force: true, silence: true);
       return;
     }
     await _core.api.stopEngine();
@@ -207,13 +209,25 @@ class SetupAction extends _$SetupAction
     if (!system.isIOS || coreIos == null) return;
     await _runs.listener.run(() async {
       final ios = coreIos!;
-      if (!ios.isRunningInExtension) return;
-      await ios.attachToLocal();
-      await ref.read(coreActionProvider.notifier).reattachIosTransport();
-      await ref.read(proxiesActionProvider.notifier).reloadGroups();
-      _runs.latest = RunRequest(phase: DispatchPhase.stopped);
-      _confirm(null);
-      _resetTraffic();
+      final needsLocalAttach =
+          ios.isRunningInExtension ||
+          !ios.isLocalConnected ||
+          ref.read(coreStatusProvider) != CoreStatus.connected;
+      final needsRunClear = ref.read(isStartProvider) || _confirmedStart != null;
+      if (!needsLocalAttach && !needsRunClear) return;
+
+      if (needsLocalAttach) {
+        await ios.attachToLocal();
+        await ref.read(coreActionProvider.notifier).reattachIosTransport();
+        await applyProfile(force: true, silence: true);
+      }
+      if (needsRunClear) {
+        _runs.latest = RunRequest(phase: DispatchPhase.stopped);
+        _confirm(null);
+        _clock.restoreStartTime(null);
+        _setLocalRunning(false);
+        _resetTraffic();
+      }
     });
   }
 
@@ -221,12 +235,19 @@ class SetupAction extends _$SetupAction
     if (!system.isIOS || iosVpn == null || coreIos == null) return;
     await _runs.listener.run(() async {
       final ios = coreIos!;
-      if (ios.isRunningInExtension) return;
+      final alreadyHealthy =
+          ios.isRunningInExtension &&
+          ref.read(coreStatusProvider) == CoreStatus.connected &&
+          ref.read(isStartProvider);
+      if (alreadyHealthy) return;
+
       final session = status.session ?? await iosVpn!.readSessionFile();
       if (session == null || !session.isValid) return;
-      try {
-        await _core.api.stopEngine();
-      } catch (_) {}
+      if (ios.isLocalConnected) {
+        try {
+          await _core.api.stopEngine();
+        } catch (_) {}
+      }
       await ios.attachToExtension(
         socketPath: session.socketPath,
         token: session.token,
@@ -357,7 +378,43 @@ class SetupAction extends _$SetupAction
       }
       return task;
     });
-    if (accepted != null) await _initialize(accepted);
+    if (accepted != null) {
+      if (system.isIOS &&
+          (coreIos?.isRunningInExtension ?? false) &&
+          time != null &&
+          time > 0) {
+        await _adoptRunningIosExtension(accepted);
+      } else {
+        await _initialize(accepted);
+      }
+    }
+  }
+
+  /// Adopts a `PacketTunnel` that survived app swipe-away without pushing a
+  /// redundant `config.apply` reload into the 50 MB Network Extension.
+  Future<bool> _adoptRunningIosExtension(Preparation task) async {
+    var ok = true;
+    try {
+      await _runs.listener.run(() async {
+        if (_runs.preparing == task) _runs.preparing = null;
+        final target = task.target;
+        if (target != null && _runs.isCurrent(target) && target.running) {
+          target.phase = DispatchPhase.sent;
+        }
+      });
+      await ref.read(proxiesActionProvider.notifier).reloadGroups();
+      await loadConfigWarnings();
+      // Only push config if PacketTunnel booted on its empty fallback (e.g.
+      // started from iOS Settings before a profile was ever applied).
+      if (ref.read(currentProfileProvider) != null &&
+          ref.read(groupsProvider).isEmpty) {
+        ok = await applyProfile(force: true, silence: true);
+      }
+    } catch (error) {
+      ok = false;
+      _reportStartFailure(task.target, error);
+    }
+    return _endStart(task, ok);
   }
 
   bool get wantsRunning => ref.read(isStartProvider) || _resumeOnRestart;
@@ -459,9 +516,8 @@ class SetupAction extends _$SetupAction
     Preparation task, {
     CoreRestart? restart,
     _RestartStep step = _RestartStep.idle,
-  }) => runSetup(
-    force: true,
-    preloadInvoke: () async {
+  }) async {
+    Future<void> handoff() async {
       final run = await _runs.listener.run(() async {
         final handingOff = _runs.preparing == task;
         if (handingOff) _runs.preparing = null;
@@ -489,9 +545,25 @@ class SetupAction extends _$SetupAction
         return target;
       });
       if (run != null) await _send(run, preload: true);
-    },
-    restart: restart,
-  );
+    }
+
+    if (system.isIOS) {
+      // Switching between local FFI and PacketTunnel Unix socket tears down
+      // the active channel, so finish applying config before handoff instead
+      // of racing both in parallel.
+      final result = await runSetup(force: true, restart: restart);
+      if (result is SetupApplied) {
+        await handoff();
+      }
+      return result;
+    }
+
+    return runSetup(
+      force: true,
+      preloadInvoke: handoff,
+      restart: restart,
+    );
+  }
 
   Future<bool> _start(RunRequest request) async {
     try {

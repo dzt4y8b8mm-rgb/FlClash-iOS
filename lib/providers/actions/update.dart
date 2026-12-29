@@ -30,6 +30,9 @@ class UpdateAction extends _$UpdateAction {
       case UpdateIdle():
         break;
     }
+    if (system.isIOS && !user) {
+      return Future.value(UpdateCheckOutcome.settled);
+    }
     if (!user && !ref.read(appSettingProvider).autoCheckUpdate) {
       return Future.value(UpdateCheckOutcome.settled);
     }

@@ -4,11 +4,13 @@ import 'dart:io';
 import 'package:fl_clash/bootstrap.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/window.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/manager/hotkey_manager.dart';
 import 'package:fl_clash/manager/manager.dart';
 import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/plugins/ios_vpn.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -142,6 +144,15 @@ class ApplicationState extends ConsumerState<Application> {
         FunctionTag.networkChange,
         ref.read(coreActionProvider.notifier).reportNetworkChange,
         args: [state.uplink],
+        duration: const Duration(milliseconds: 200),
+      );
+    } else if (system.isIOS && !(coreIos?.isRunningInExtension ?? false)) {
+      final dnsServers = iosVpn?.lastDnsServers;
+      debouncer.call(
+        FunctionTag.networkChange,
+        () => ref
+            .read(coreActionProvider.notifier)
+            .reportNetworkChange(state.uplink, dnsServers: dnsServers),
         duration: const Duration(milliseconds: 200),
       );
     }

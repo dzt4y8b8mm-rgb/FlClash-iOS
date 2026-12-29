@@ -52,11 +52,13 @@ def ensure_framework_link(project, target, name)
   ref
 end
 
-# 1. Runner Swift/ObjC files & entitlements
+# 1. Runner Swift/ObjC/C files & entitlements
 scene_ref = ensure_file_ref(runner_group, 'SceneDelegate.swift')
 ensure_in_sources(runner, scene_ref)
 vpn_plugin_ref = ensure_file_ref(runner_group, 'IosVpnPlugin.swift')
 ensure_in_sources(runner, vpn_plugin_ref)
+sys_dns_ref = ensure_file_ref(runner_group, 'SystemDnsHelper.c')
+ensure_in_sources(runner, sys_dns_ref)
 ensure_file_ref(runner_group, 'ConcordBridge.h')
 ensure_file_ref(runner_group, 'Runner.entitlements')
 
@@ -70,6 +72,7 @@ unless runner.frameworks_build_phase.files_references.include?(concord_ref)
   runner.frameworks_build_phase.add_file_reference(concord_ref)
 end
 ensure_framework_link(project, runner, 'NetworkExtension')
+ensure_framework_link(project, runner, 'Network')
 
 embed_frameworks_phase = runner.copy_files_build_phases.find { |p| p.name == 'Embed Frameworks' }
 unless embed_frameworks_phase
@@ -92,6 +95,7 @@ runner.build_configurations.each do |config|
   bs['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Runner.entitlements'
   bs['FRAMEWORK_SEARCH_PATHS'] = ['$(inherited)', '$(PROJECT_DIR)/Frameworks']
   bs['LD_RUNPATH_SEARCH_PATHS'] = ['$(inherited)', '@executable_path/Frameworks']
+  bs['OTHER_LDFLAGS'] = ['$(inherited)', '-lresolv']
   bs['TARGETED_DEVICE_FAMILY'] = '1,2'
   bs['ENABLE_BITCODE'] = 'NO'
   bs['ENABLE_USER_SCRIPT_SANDBOXING'] = 'NO'

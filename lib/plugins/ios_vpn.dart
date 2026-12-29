@@ -7,6 +7,7 @@ import 'package:fl_clash/common/future.dart';
 import 'package:fl_clash/common/print.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter/services.dart';
+import 'package:native/native.dart' show NetworkState;
 
 final class IosVpnPaths {
   final bool available;
@@ -106,6 +107,37 @@ final class IosVpnStatus {
   );
 }
 
+final class IosNetworkSnapshot {
+  final bool wifi;
+  final bool vpn;
+  final String? uplink;
+  final List<String> dnsServers;
+
+  const IosNetworkSnapshot({
+    required this.wifi,
+    required this.vpn,
+    this.uplink,
+    this.dnsServers = const [],
+  });
+
+  factory IosNetworkSnapshot.fromMap(Map<String, Object?> map) {
+    final rawUplink = map['uplink'] as String?;
+    final rawDns = map['dnsServers'];
+    final dns = rawDns is List
+        ? rawDns.whereType<String>().where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    return IosNetworkSnapshot(
+      wifi: map['wifi'] == true,
+      vpn: map['vpn'] == true,
+      uplink: (rawUplink != null && rawUplink.isNotEmpty) ? rawUplink : null,
+      dnsServers: dns,
+    );
+  }
+
+  NetworkState toNetworkState() =>
+      NetworkState(wifi: wifi, vpn: vpn, uplink: uplink);
+}
+
 class IosVpn {
   IosVpn._();
 
@@ -113,8 +145,12 @@ class IosVpn {
 
   static const _methodChannel = MethodChannel('$packageName/ios_vpn');
   static const _eventChannel = EventChannel('$packageName/ios_vpn/status');
+  static const _networkEventChannel = EventChannel('$packageName/ios_vpn/network');
 
   late final ResolveOnce<IosVpnPaths> _paths = ResolveOnce(_fetchPaths);
+  List<String> _lastDnsServers = const [];
+
+  List<String> get lastDnsServers => _lastDnsServers;
 
   late final Stream<IosVpnStatus> statusStream = _eventChannel
       .receiveBroadcastStream()
@@ -125,6 +161,25 @@ class IosVpn {
         return IosVpnStatus.disconnected;
       })
       .asBroadcastStream();
+
+  late final Stream<IosNetworkSnapshot> networkStream = _networkEventChannel
+      .receiveBroadcastStream()
+      .map((event) {
+        if (event is Map) {
+          final snap = IosNetworkSnapshot.fromMap(
+            Map<String, Object?>.from(event),
+          );
+          if (snap.dnsServers.isNotEmpty) {
+            _lastDnsServers = snap.dnsServers;
+          }
+          return snap;
+        }
+        return const IosNetworkSnapshot(wifi: false, vpn: false);
+      })
+      .asBroadcastStream();
+
+  Stream<NetworkState> get networkChanges =>
+      networkStream.map((snapshot) => snapshot.toNetworkState());
 
   Future<IosVpnPaths> _fetchPaths() async {
     final raw = await _methodChannel.invokeMapMethod<String, Object?>(
@@ -143,6 +198,20 @@ class IosVpn {
       return await _methodChannel.invokeMethod<int>('getOsMajorVersion') ?? 0;
     } catch (_) {
       return 0;
+    }
+  }
+
+  Future<List<String>> getSystemDns() async {
+    try {
+      final raw = await _methodChannel.invokeListMethod<String>('getSystemDns');
+      final list = raw?.where((e) => e.isNotEmpty).toList() ?? const <String>[];
+      if (list.isNotEmpty) {
+        _lastDnsServers = list;
+        return list;
+      }
+      return _lastDnsServers;
+    } catch (_) {
+      return _lastDnsServers;
     }
   }
 

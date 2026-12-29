@@ -81,6 +81,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let builtSettings = TunSettingsBuilder.build(from: bootConfig)
             self.tunnelDnsHosts = builtSettings.tunnelDnsHosts
             self.sessionFilePath = paths.sessionPath
+            try? FileManager.default.removeItem(atPath: paths.sessionPath)
+
+            // Capture underlying carrier/Wi-Fi DNS BEFORE setTunnelNetworkSettings replaces system DNS.
+            let preTunnelDns = readUnderlyingDnsServers()
+            let initialDns = !preTunnelDns.isEmpty ? preTunnelDns : bootConfig.systemDns
 
             os_log("Starting Concord core in %{public}@", log: logger, type: .info, bootConfig.homePath)
             guard concord_start(nil) == 0 else {
@@ -107,6 +112,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 params: ["home": bootConfig.homePath],
                 timeout: 15.0
             )
+
+            if !initialDns.isEmpty {
+                _ = try? rpc.call(
+                    method: "network.update",
+                    params: [
+                        "interfaceChanged": false,
+                        "dnsServers": initialDns,
+                    ],
+                    timeout: 5.0
+                )
+            }
 
             try applyInitialConfig(rpc: rpc, config: bootConfig)
 

@@ -175,7 +175,10 @@ class _MemoryInfoState extends ConsumerState<MemoryInfo>
   bool get showTrend =>
       _coreInProcess || ref.read(appSettingProvider).memoryTrend;
 
-  bool get _coreInProcess => widget.coreInProcess ?? system.isAndroid;
+  bool get _coreInProcess =>
+      widget.coreInProcess ??
+      (system.isAndroid ||
+          (system.isIOS && !(coreIos?.isRunningInExtension ?? false)));
 
   @override
   bool get canPoll => super.canPoll && !_detailOpen;

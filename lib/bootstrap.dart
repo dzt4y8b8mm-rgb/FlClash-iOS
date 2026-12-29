@@ -194,6 +194,7 @@ class Bootstrap {
       unawaited(_container.read(resourcesActionProvider.notifier).autoUpdate());
     }
     await bootGuard.markRunning();
+    unawaited(_container.read(systemActionProvider.notifier).updateLocalIp());
     unawaited(_container.read(locationPermissionsProvider.notifier).refresh());
   }
 

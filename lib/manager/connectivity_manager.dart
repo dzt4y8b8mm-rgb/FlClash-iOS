@@ -8,6 +8,7 @@ import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/on_demand.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/plugins/ios_vpn.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:native/native.dart' show NetworkState, networkChanges;
 
@@ -44,7 +45,11 @@ class _ConnectivityManagerState extends ConsumerState<ConnectivityManager> {
     super.initState();
     final stream =
         widget.connectivityStream ??
-        (system.isAndroid ? app!.networkChanges : networkChanges());
+        (system.isAndroid
+            ? app!.networkChanges
+            : system.isIOS
+            ? iosVpn!.networkChanges
+            : networkChanges());
     subscription = stream.listen(_handleResults);
     ref.listenManual(excludeSSIDsProvider.select((state) => state.isNotEmpty), (
       previous,

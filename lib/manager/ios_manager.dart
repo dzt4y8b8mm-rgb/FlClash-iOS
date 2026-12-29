@@ -20,13 +20,24 @@ class IosManager extends ConsumerStatefulWidget {
 class _IosManagerState extends ConsumerState<IosManager>
     with WidgetsBindingObserver {
   StreamSubscription<IosVpnStatus>? _statusSub;
+  StreamSubscription<void>? _transportLostSub;
   bool _syncingBoot = false;
+  bool _reconciling = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _statusSub = iosVpn?.statusStream.listen(_handleVpnStatus);
+    _transportLostSub = coreIos?.transportLost.listen((_) {
+      unawaited(_reconcileStatus());
+    });
+
+    ref.listenManual(initProvider, (prev, next) {
+      if (prev != true && next == true) {
+        unawaited(_reconcileStatus());
+      }
+    });
 
     ref.listenManual(vpnOptionsProvider, (_, next) {
       if (next.hasValue) {
@@ -73,32 +84,62 @@ class _IosManagerState extends ConsumerState<IosManager>
   }
 
   void _handleVpnStatus(IosVpnStatus status) {
-    if (!mounted) return;
+    if (!mounted || !ref.read(initProvider)) return;
     final ios = coreIos;
     if (ios == null) return;
     final setup = ref.read(setupActionProvider.notifier);
+    final coreStatus = ref.read(coreStatusProvider);
+    final isRunning = ref.read(isStartProvider);
 
     if (!status.connected &&
         (status.status == 'disconnected' || status.status == 'invalid')) {
-      if (ios.isRunningInExtension) {
-        unawaited(setup.onIosTunnelStoppedExternally());
+      if (ios.isRunningInExtension ||
+          !ios.isLocalConnected ||
+          coreStatus != CoreStatus.connected ||
+          isRunning) {
+        unawaited(
+          setup.onIosTunnelStoppedExternally().catchError((Object error) {
+            commonPrint.log(
+              'iOS external VPN stop sync failed: $error',
+              logLevel: LogLevel.warning,
+            );
+          }),
+        );
       }
-    } else if (status.connected && !ios.isRunningInExtension) {
-      unawaited(setup.onIosTunnelStartedExternally(status));
+    } else if (status.connected) {
+      if (!ios.isRunningInExtension ||
+          coreStatus != CoreStatus.connected ||
+          !isRunning) {
+        unawaited(
+          setup.onIosTunnelStartedExternally(status).catchError((Object error) {
+            commonPrint.log(
+              'iOS external VPN attach failed: $error',
+              logLevel: LogLevel.warning,
+            );
+          }),
+        );
+      }
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(_refreshStatusOnResume());
+      unawaited(ref.read(systemActionProvider.notifier).updateLocalIp());
+      unawaited(_reconcileStatus());
     }
   }
 
-  Future<void> _refreshStatusOnResume() async {
-    final status = await iosVpn?.getStatus();
-    if (status != null && mounted) {
-      _handleVpnStatus(status);
+  Future<void> _reconcileStatus() async {
+    if (!mounted || !ref.read(initProvider) || _reconciling) return;
+    _reconciling = true;
+    try {
+      final status = await iosVpn?.getStatus();
+      if (status != null && mounted) {
+        _handleVpnStatus(status);
+      }
+    } finally {
+      _reconciling = false;
     }
   }
 
@@ -106,6 +147,7 @@ class _IosManagerState extends ConsumerState<IosManager>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_statusSub?.cancel());
+    unawaited(_transportLostSub?.cancel());
     super.dispose();
   }
 

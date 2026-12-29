@@ -1,3 +1,4 @@
+import 'package:fl_clash/core/api/model_api.dart';
 import 'package:fl_clash/core/service_probe.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -25,12 +26,18 @@ class OutboundIpProbe extends _$OutboundIpProbe
         ? directOutbound
         : target;
     final kept = state.entryOf(target).kept;
-    final result = await lookupOutboundIp(
-      ref.read(coreHandlerProvider),
-      proxyName,
-      reuse: kept?.route,
-    );
-    if (result.reused && kept != null) {
+    final canFallbackDirect = target == routedOutbound && !route.proxied;
+    OutboundIpResult? result;
+    try {
+      result = await lookupOutboundIp(
+        ref.read(coreHandlerProvider),
+        proxyName,
+        reuse: kept?.route,
+      );
+    } catch (_) {
+      if (!canFallbackDirect) rethrow;
+    }
+    if (result != null && result.reused && kept != null) {
       return {
         target: ProbeAnswer(
           value: kept.value,
@@ -40,22 +47,24 @@ class OutboundIpProbe extends _$OutboundIpProbe
         ),
       };
     }
-    final value = parseOutboundIp(result);
-    final exit = result.chains.firstOrNull;
+    final coreValue = result == null ? null : parseOutboundIp(result);
+    final value = coreValue ??
+        (canFallbackDirect ? await lookupDirectIpViaHttp() : null);
+    final exit = result?.chains.firstOrNull;
     return {
       target: ProbeAnswer(
         value: value,
-        route: result.route,
-        coreEpoch: result.coreEpoch,
-        routeVersion: result.routeVersion,
-        timedOut: result.error == probeErrorTimeout,
+        route: coreValue != null ? result?.route : null,
+        coreEpoch: result?.coreEpoch ?? route.coreEpoch,
+        routeVersion: result?.routeVersion ?? route.routeVersion,
+        timedOut: value == null && result?.error == probeErrorTimeout,
       ),
       // A node leaves through the same address whatever it is asked for.
       if (value != null && exit != null && exit != target)
         exit: ProbeAnswer(
           value: value,
-          coreEpoch: result.coreEpoch,
-          routeVersion: result.routeVersion,
+          coreEpoch: result?.coreEpoch ?? route.coreEpoch,
+          routeVersion: result?.routeVersion ?? route.routeVersion,
         ),
     };
   }

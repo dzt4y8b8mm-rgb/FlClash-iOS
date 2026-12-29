@@ -20,6 +20,27 @@ class CoreAction extends _$CoreAction {
     } else {
       await ref.read(providersProvider.notifier).syncProviders();
     }
+    await _syncIosLocalSystemDns();
+  }
+
+  Future<void> _syncIosLocalSystemDns() async {
+    if (!system.isIOS || iosVpn == null || (coreIos?.isRunningInExtension ?? false)) {
+      return;
+    }
+    try {
+      final dns = await iosVpn!.getSystemDns();
+      if (dns.isNotEmpty) {
+        await _core.api.updateNetwork(
+          dnsServers: dns,
+          interfaceChanged: false,
+        );
+      }
+    } catch (error) {
+      commonPrint.log(
+        'iOS local system DNS sync failed: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
+    }
   }
 
   Future<void> _loadCapabilities() async {
@@ -93,7 +114,10 @@ class CoreAction extends _$CoreAction {
 
   /// Only another default uplink strands the open connections. Any other
   /// change, losing the uplink included, leaves them to the Core's soft path.
-  Future<void> reportNetworkChange(String? uplink) async {
+  Future<void> reportNetworkChange(
+    String? uplink, {
+    List<String>? dnsServers,
+  }) async {
     final last = _lastNetwork;
     _lastNetwork = (uplink: uplink);
     if (ref.read(coreStatusProvider) != CoreStatus.connected) {
@@ -101,6 +125,9 @@ class CoreAction extends _$CoreAction {
     }
     try {
       await _core.api.updateNetwork(
+        dnsServers: (dnsServers != null && dnsServers.isNotEmpty)
+            ? dnsServers
+            : null,
         interfaceChanged:
             last != null && uplink != null && uplink != last.uplink,
       );

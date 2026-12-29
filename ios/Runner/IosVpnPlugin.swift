@@ -1,12 +1,103 @@
 import Flutter
 import Foundation
+import Network
 import NetworkExtension
 import UIKit
+
+private func readRunnerSystemDnsServers() -> [String] {
+    var buf = [CChar](repeating: 0, count: 1024)
+    let written = concord_runner_get_system_dns(&buf, buf.count)
+    guard written > 0 else { return [] }
+    let raw = String(cString: buf)
+    return raw
+        .split(separator: ",")
+        .map(String.init)
+        .filter { entry in
+            let host: String
+            if entry.hasPrefix("["), let end = entry.firstIndex(of: "]") {
+                host = String(entry[entry.index(after: entry.startIndex)..<end])
+            } else if let colon = entry.lastIndex(of: ":") {
+                host = String(entry[..<colon])
+            } else {
+                host = entry
+            }
+            return !host.isEmpty
+                && host != "127.0.0.1"
+                && host != "::1"
+                && !host.hasPrefix("198.18.")
+                && !host.lowercased().hasPrefix("fdfe:dcba:9876:")
+        }
+}
+
+private final class IosNetworkStreamHandler: NSObject, FlutterStreamHandler {
+    private let queue = DispatchQueue(label: "com.follow.clash.ios.network", qos: .utility)
+    private var monitor: NWPathMonitor?
+    private var eventSink: FlutterEventSink?
+    private var debounceWork: DispatchWorkItem?
+
+    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+        self.eventSink = events
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            self?.scheduleEmit(for: path)
+        }
+        monitor.start(queue: queue)
+        self.monitor = monitor
+        return nil
+    }
+
+    func onCancel(withArguments arguments: Any?) -> FlutterError? {
+        debounceWork?.cancel()
+        debounceWork = nil
+        monitor?.cancel()
+        monitor = nil
+        eventSink = nil
+        return nil
+    }
+
+    deinit {
+        debounceWork?.cancel()
+        monitor?.cancel()
+    }
+
+    private func scheduleEmit(for path: NWPath) {
+        debounceWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.emit(path: path)
+        }
+        debounceWork = work
+        queue.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    private func emit(path: NWPath) {
+        let wifi = path.usesInterfaceType(.wifi)
+        let vpn = path.availableInterfaces.contains { iface in
+            iface.type == .other && iface.name.hasPrefix("utun")
+        }
+        let uplink = path.availableInterfaces
+            .filter { $0.type != .other }
+            .map { "\($0.name):\($0.type)" }
+            .sorted()
+            .joined(separator: ",")
+        let dnsServers = readRunnerSystemDnsServers()
+        let payload: [String: Any] = [
+            "wifi": wifi,
+            "vpn": vpn,
+            "uplink": uplink,
+            "dnsServers": dnsServers,
+        ]
+        DispatchQueue.main.async { [weak self] in
+            self?.eventSink?(payload)
+        }
+    }
+}
 
 final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private static let methodChannelName = "com.follow.clash/ios_vpn"
     private static let eventChannelName = "com.follow.clash/ios_vpn/status"
+    private static let networkEventChannelName = "com.follow.clash/ios_vpn/network"
 
+    private let networkHandler = IosNetworkStreamHandler()
     private var eventSink: FlutterEventSink?
     private var statusObserver: NSObjectProtocol?
     private var memoryObserver: NSObjectProtocol?
@@ -49,6 +140,12 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             binaryMessenger: registrar.messenger()
         )
         eventChannel.setStreamHandler(instance)
+
+        let networkChannel = FlutterEventChannel(
+            name: networkEventChannelName,
+            binaryMessenger: registrar.messenger()
+        )
+        networkChannel.setStreamHandler(instance.networkHandler)
         instance.startObserving()
     }
 
@@ -183,6 +280,8 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             result(sharedPaths())
         case "getOsMajorVersion":
             result(Int(ProcessInfo.processInfo.operatingSystemVersion.majorVersion))
+        case "getSystemDns":
+            result(readRunnerSystemDnsServers())
         case "getStatus":
             fetchStatus(result: result)
         case "startVpn":
@@ -282,25 +381,38 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         session: NETunnelProviderSession,
         completion: @escaping ([String: Any]?) -> Void
     ) {
-        if let fileInfo = readSessionFile() {
-            completion(fileInfo)
-            return
-        }
         guard let payload = "status".data(using: .utf8) else {
-            completion(nil)
+            DispatchQueue.main.async {
+                completion(self.readSessionFile())
+            }
             return
         }
+        var settled = false
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        func finishOnMain(_ info: [String: Any]?) {
+            DispatchQueue.main.async {
+                guard !settled else { return }
+                settled = true
+                timer.cancel()
+                completion(info)
+            }
+        }
+        timer.schedule(deadline: .now() + 2.0)
+        timer.setEventHandler { [weak self] in
+            finishOnMain(self?.readSessionFile())
+        }
+        timer.resume()
         do {
             try session.sendProviderMessage(payload) { [weak self] response in
                 if let data = response,
                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    completion(obj)
+                    finishOnMain(obj)
                     return
                 }
-                completion(self?.readSessionFile())
+                finishOnMain(self?.readSessionFile())
             }
         } catch {
-            completion(readSessionFile())
+            finishOnMain(readSessionFile())
         }
     }
 
@@ -400,6 +512,10 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                         return
                     }
 
+                    if let sessionPath = paths["sessionPath"] as? String {
+                        try? FileManager.default.removeItem(atPath: sessionPath)
+                    }
+
                     let startOptions: [String: NSObject] = [
                         "token": token as NSString,
                         "socketPath": socketPath as NSString,
@@ -445,6 +561,7 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         completion: @escaping (NEVPNStatus, String?) -> Void
     ) {
         var settled = false
+        var sawConnecting = session.status == .connecting || session.status == .reasserting
         var observer: NSObjectProtocol?
         var errorObserver: NSObjectProtocol?
         let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -470,10 +587,27 @@ final class IosVpnPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             queue: .main
         ) { _ in
             switch session.status {
+            case .connecting, .reasserting:
+                sawConnecting = true
             case .connected:
                 finish(.connected, nil)
             case .disconnected:
-                finish(.disconnected, "PacketTunnel disconnected during startup")
+                guard sawConnecting else { return }
+                if #available(iOS 16.0, *) {
+                    session.fetchLastDisconnectError { err in
+                        DispatchQueue.main.async {
+                            let msg: String
+                            if let detail = err?.localizedDescription, !detail.isEmpty {
+                                msg = "PacketTunnel disconnected: \(detail)"
+                            } else {
+                                msg = "PacketTunnel disconnected during startup"
+                            }
+                            finish(.disconnected, msg)
+                        }
+                    }
+                } else {
+                    finish(.disconnected, "PacketTunnel disconnected during startup")
+                }
             case .invalid:
                 finish(.invalid, "VPN configuration is invalid")
             default:

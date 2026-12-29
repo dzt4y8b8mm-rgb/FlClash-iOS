@@ -1,8 +1,11 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:fl_clash/common/recipe.dart';
 import 'package:fl_clash/core/api/channels/ios_ipc_client.dart';
 import 'package:fl_clash/core/desktop/ipc_auth.dart';
+import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -63,6 +66,70 @@ void main() {
       final secondBatch = decoder.add(combined.sublist(10));
       expect(secondBatch, hasLength(1));
       expect(secondBatch.first, [9, 8, 7, 6, 5]);
+    });
+  });
+
+  group('Direct IP parsers', () {
+    test('parses ipip.net mainland China and Hong Kong responses', () {
+      final cn = IpInfo.fromIpipNetJson({
+        'ret': 'ok',
+        'data': {
+          'ip': '114.114.114.114',
+          'location': ['中国', '江苏', '南京', '', '电信'],
+        },
+      });
+      expect(cn.ip, '114.114.114.114');
+      expect(cn.countryCode, 'CN');
+
+      final hk = IpInfo.fromIpipNetJson({
+        'ret': 'ok',
+        'data': {
+          'ip': '1.2.3.4',
+          'location': ['中国', '香港', '', '', ''],
+        },
+      });
+      expect(hk.ip, '1.2.3.4');
+      expect(hk.countryCode, 'HK');
+    });
+
+    test('parses realip.cc responses with and without iso_code', () {
+      final full = IpInfo.fromRealIpJson({
+        'ip': '223.5.5.5',
+        'iso_code': 'CN',
+      });
+      expect(full.ip, '223.5.5.5');
+      expect(full.countryCode, 'CN');
+
+      final bare = IpInfo.fromRealIpJson({'ip': '223.6.6.6'});
+      expect(bare.ip, '223.6.6.6');
+      expect(bare.countryCode, '');
+    });
+  });
+
+  group('iOS recipe defaults', () {
+    test('disables redir and tproxy transparent ports on iOS', () {
+      expect(transparentPortsOf('ios'), (redir: false, tproxy: false));
+    });
+
+    test('clears desktop interface-name and routing-mark on iOS', () {
+      final patch = recipePatchOf(
+        const PatchInputs(
+          patchConfig: PatchClashConfig(
+            interfaceNameMode: InterfaceNameMode.custom,
+            interfaceName: 'en0',
+            routingMark: 6666,
+          ),
+          bypassPrivateRoute: true,
+          appendSystemDns: false,
+          os: 'ios',
+          defaultUA: 'FlClash-Test',
+        ),
+      );
+      final byPath = {
+        for (final entry in patch) entry.path.join('/'): entry.value,
+      };
+      expect(byPath['interface-name'], '');
+      expect(byPath['routing-mark'], 0);
     });
   });
 }

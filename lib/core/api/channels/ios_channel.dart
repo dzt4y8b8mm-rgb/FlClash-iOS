@@ -109,6 +109,8 @@ final class IosFrameChannel implements SessionFrameChannel {
   StreamSubscription<Uint8List>? _extFramesSub;
 
   IosUnixSocketConnection? _extConnection;
+  String? _extSocketPath;
+  String? _extToken;
   _IosChannelMode _mode = _IosChannelMode.disconnected;
   int _generation = 0;
   bool _connected = false;
@@ -141,8 +143,17 @@ final class IosFrameChannel implements SessionFrameChannel {
     });
   }
 
+  bool get isConnected => _connected;
+
   bool get isExtensionConnected =>
       _connected && _mode == _IosChannelMode.extension;
+
+  bool isAttachedToExtension(String socketPath, String token) =>
+      isExtensionConnected &&
+      _extSocketPath == socketPath &&
+      _extToken == token &&
+      _extConnection != null &&
+      !_extConnection!.isClosed;
 
   bool get isLocalConnected => _connected && _mode == _IosChannelMode.local;
 
@@ -189,6 +200,9 @@ final class IosFrameChannel implements SessionFrameChannel {
     if (_closed) {
       throw StateError('iOS frame channel is closed');
     }
+    if (isAttachedToExtension(socketPath, token)) {
+      return;
+    }
     final conn = await IosUnixSocketConnection.connect(
       socketPath: socketPath,
       token: token,
@@ -201,6 +215,8 @@ final class IosFrameChannel implements SessionFrameChannel {
     _teardownActive(intentional: true);
     _intentionalDisconnect = false;
     _extConnection = conn;
+    _extSocketPath = socketPath;
+    _extToken = token;
     _mode = _IosChannelMode.extension;
     _connected = true;
     final gen = ++_generation;
@@ -217,6 +233,8 @@ final class IosFrameChannel implements SessionFrameChannel {
       conn.closed.then((error) {
         if (!identical(_extConnection, conn)) return;
         _extConnection = null;
+        _extSocketPath = null;
+        _extToken = null;
         final sub = _extFramesSub;
         _extFramesSub = null;
         unawaited(sub?.cancel());
@@ -262,6 +280,8 @@ final class IosFrameChannel implements SessionFrameChannel {
     } else if (prevMode == _IosChannelMode.extension) {
       final conn = _extConnection;
       _extConnection = null;
+      _extSocketPath = null;
+      _extToken = null;
       final sub = _extFramesSub;
       _extFramesSub = null;
       unawaited(sub?.cancel());

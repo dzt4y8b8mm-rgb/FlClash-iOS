@@ -18,6 +18,7 @@ struct TunnelBootConfig {
     let bypassPrivateRoute: Bool
     let mtu: Int
     let congestionController: String
+    let systemDns: [String]
 
     static func load(from path: String, fallbackHome: String) -> TunnelBootConfig {
         guard let data = FileManager.default.contents(atPath: path),
@@ -45,7 +46,8 @@ struct TunnelBootConfig {
             excludedRoutes: (json["excludedRoutes"] as? [String]) ?? [],
             bypassPrivateRoute: (json["bypassPrivateRoute"] as? Bool) ?? true,
             mtu: (vpn["mtu"] as? Int) ?? 0,
-            congestionController: (vpn["congestionController"] as? String) ?? ""
+            congestionController: (vpn["congestionController"] as? String) ?? "",
+            systemDns: (json["systemDns"] as? [String]) ?? []
         )
     }
 
@@ -66,7 +68,8 @@ struct TunnelBootConfig {
             excludedRoutes: [],
             bypassPrivateRoute: true,
             mtu: 0,
-            congestionController: ""
+            congestionController: "",
+            systemDns: []
         )
     }
 }

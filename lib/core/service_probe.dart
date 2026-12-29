@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
@@ -180,6 +184,85 @@ final Map<String, IpInfo Function(String)> ipInfoSources = {
   'https://api.ipquery.io/?format=json': _json(IpInfo.fromIpQueryJson),
   'https://ident.me/json': _json(IpInfo.fromIdentMeJson),
 };
+
+final Map<String, IpInfo Function(String)> directIpHttpSources = {
+  'https://myip.ipip.net/json': _json(IpInfo.fromIpipNetJson),
+  'https://realip.cc/json': _json(IpInfo.fromRealIpJson),
+  'https://www.cloudflare.com/cdn-cgi/trace': IpInfo.fromCloudflareTrace,
+  'https://api.ip.sb/geoip': _json(IpInfo.fromIpSbJson),
+  'https://ipinfo.io/json': _json(IpInfo.fromIpInfoIoJson),
+};
+
+/// Direct OS-DNS HTTP fallback used only when VPN is off and the in-process
+/// Core could not resolve or reach any overseas IP endpoint.
+Future<IpInfo?> lookupDirectIpViaHttp({
+  Duration timeout = outboundIpTimeoutDuration,
+}) async {
+  final dio = Dio(
+    BaseOptions(
+      headers: const {'User-Agent': browserUa},
+      connectTimeout: timeout,
+      receiveTimeout: timeout,
+      sendTimeout: timeout,
+      responseType: ResponseType.plain,
+    ),
+  );
+  dio.httpClientAdapter = IOHttpClientAdapter(
+    createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
+  );
+  final cancelToken = CancelToken();
+  final winner = Completer<IpInfo?>();
+  var remaining = directIpHttpSources.length;
+
+  void finishOne(IpInfo? info) {
+    if (winner.isCompleted) return;
+    if (info != null && info.ip.isNotEmpty) {
+      winner.complete(info);
+      cancelToken.cancel('resolved');
+      return;
+    }
+    remaining--;
+    if (remaining <= 0) {
+      winner.complete(null);
+    }
+  }
+
+  for (final entry in directIpHttpSources.entries) {
+    unawaited(
+      dio
+          .get<String>(entry.key, cancelToken: cancelToken)
+          .timeout(timeout)
+          .then((response) {
+            if (response.statusCode != HttpStatus.ok) {
+              finishOne(null);
+              return;
+            }
+            final body = response.data ?? '';
+            if (body.isEmpty) {
+              finishOne(null);
+              return;
+            }
+            try {
+              finishOne(entry.value(body));
+            } catch (_) {
+              finishOne(null);
+            }
+          })
+          .catchError((Object _) {
+            finishOne(null);
+          }),
+    );
+  }
+
+  try {
+    return await winner.future.timeout(timeout, onTimeout: () => null);
+  } finally {
+    if (!cancelToken.isCancelled) {
+      cancelToken.cancel('done');
+    }
+    dio.close(force: true);
+  }
+}
 
 /// Raw so the route stamp survives; [parseOutboundIp] reads the address.
 Future<OutboundIpResult> lookupOutboundIp(
