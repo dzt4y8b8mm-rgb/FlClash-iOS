@@ -6,6 +6,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/http.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -79,6 +80,14 @@ void main() {
       FlClashHttpOverrides.findProxyFor(container, remote),
       'PROXY host:secret@localhost:7891',
     );
+  });
+
+  test('iOS uses system networking while the core is running', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final container = buildContainer(mixedPort: 7891);
+
+    expect(FlClashHttpOverrides.findProxyFor(container, remote), 'DIRECT');
   });
 
   test('carries the host credential, never a local user\'s', () {

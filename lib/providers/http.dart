@@ -5,6 +5,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/state.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,6 +37,9 @@ class FlClashHttpOverrides extends HttpOverrides {
     if ([localhost].contains(url.host)) {
       return 'DIRECT';
     }
+    // A PacketTunnel handles iOS traffic in the system stack, where the local
+    // mixed-port listener may not exist; system networking also matches Safari.
+    if (defaultTargetPlatform == TargetPlatform.iOS) return 'DIRECT';
     final isStart = read(isStartProvider);
     final suspend = read(servicePausedProvider);
     if (!isStart || suspend) return 'DIRECT';
